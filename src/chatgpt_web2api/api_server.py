@@ -50,6 +50,13 @@ MODEL_MAP = {
 }
 
 
+def _unknown_outcome_suffix(exc: Exception) -> str:
+    """Marker for an inline stream error when the message may have been sent."""
+    if getattr(exc, "send_outcome_unknown", False):
+        return " (send_outcome_unknown: do not resend)"
+    return ""
+
+
 class APIServer:
     """OpenAI-compatible API backed by CDP automation."""
 
@@ -691,7 +698,7 @@ class APIServer:
             # 200, so we can't upgrade to 429; surface as an inline error chunk
             # with a recognizable marker so clients can detect it.
             logger.warning("Mid-stream rate limit: %s", e)
-            unknown = " (send_outcome_unknown: do not resend)" if e.send_outcome_unknown else ""
+            unknown = _unknown_outcome_suffix(e)
             await self._send_sse(
                 resp,
                 {
@@ -710,7 +717,8 @@ class APIServer:
                     ],
                 },
             )
-        except AuthExpiredError:
+        except AuthExpiredError as e:
+            unknown = _unknown_outcome_suffix(e)
             # Session expired mid-stream (status locked at 200). Surface with a
             # recognizable marker so clients can prompt re-login.
             logger.warning("Mid-stream auth expiry")
@@ -724,7 +732,7 @@ class APIServer:
                     "choices": [
                         {
                             "index": 0,
-                            "delta": {"content": "\n\n[Error: auth_expired — re-login required]"},
+                            "delta": {"content": f"\n\n[Error: auth_expired — re-login required]{unknown}"},
                             "finish_reason": "error",
                         }
                     ],
@@ -734,6 +742,7 @@ class APIServer:
             # Generation stalled mid-stream (status locked at 200). Surface the
             # phase + duration so the client can decide whether to retry.
             logger.warning("Mid-stream generation stuck: %s", e)
+            unknown = _unknown_outcome_suffix(e)
             await self._send_sse(
                 resp,
                 {
@@ -745,7 +754,7 @@ class APIServer:
                         {
                             "index": 0,
                             "delta": {
-                                "content": f"\n\n[Error: generation_stuck — stalled in {e.phase} for {e.stalled_for_s:.0f}s]"
+                                "content": f"\n\n[Error: generation_stuck — stalled in {e.phase} for {e.stalled_for_s:.0f}s]{unknown}"
                             },
                             "finish_reason": "error",
                         }

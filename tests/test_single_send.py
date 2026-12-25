@@ -57,9 +57,41 @@ async def test_rate_limit_after_send_is_not_resent():
 async def test_rate_limit_from_the_send_acknowledgment_is_not_resent():
     driver = make_driver()
     driver._verify_send_acknowledged.side_effect = limited()
-    with pytest.raises(RateLimitError):
+    with pytest.raises(RateLimitError) as raised:
         await retry_on_rate_limit(driver, lambda: send(driver))
     assert driver.click_send.await_count == 1
+    assert raised.value.send_outcome_unknown
+    driver.dismiss_rate_limit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("acknowledged", "marked"), [(None, True), (True, False)])
+async def test_later_errors_are_marked_only_while_the_send_is_unconfirmed(acknowledged, marked):
+    driver = make_driver()
+    driver._verify_send_acknowledged.return_value = acknowledged
+
+    async def stream(**kwargs):
+        raise RuntimeError("response lost")
+        yield  # pragma: no cover
+
+    driver._completion.stream_until_complete = stream
+    with pytest.raises(RuntimeError) as raised:
+        await send(driver)
+    assert ("send_outcome_unknown" in str(raised.value)) is marked
+    assert driver.click_send.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_failed_attachment_cleanup_keeps_the_unknown_outcome(monkeypatch):
+    driver = make_driver()
+    monkeypatch.setattr("chatgpt_web2api.attachments.upload_attachments", AsyncMock())
+    monkeypatch.setattr(
+        "chatgpt_web2api.attachments.discard_pending_attachments",
+        AsyncMock(side_effect=RuntimeError("cleanup failed")),
+    )
+    with pytest.raises(RateLimitError, match="send_outcome_unknown"):
+        async for _ in driver.send_and_stream("hello", attachments=[MagicMock()]):
+            pass
 
 
 @pytest.mark.asyncio
@@ -147,3 +179,23 @@ async def test_ambiguous_click_is_not_replayed(failure):
         await driver.click_send()
     assert driver._ws.clicks == 1
     driver.reconnect.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reply", [{"error": {"message": "context destroyed"}}, {"result": {}}])
+async def test_click_without_confirmation_is_unknown(reply):
+    driver = CDPDriver()
+    driver._ws = Socket(driver, "no_confirmation")
+    answer = driver._ws.send
+
+    async def send_frame(raw):
+        frame = json.loads(raw)
+        if "dispatchEvent" not in frame["params"]["expression"]:
+            return await answer(raw)
+        driver._ws.clicks += 1
+        driver._pending[frame["id"]].set_result(reply)
+
+    driver._ws.send = send_frame
+    with pytest.raises(RuntimeError, match="send_outcome_unknown"):
+        await driver.click_send()
+    assert driver._ws.clicks == 1

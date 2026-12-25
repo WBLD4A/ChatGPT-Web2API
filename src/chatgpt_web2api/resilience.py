@@ -87,6 +87,10 @@ async def retry_on_rate_limit(
             last_error = e
             if e.send_outcome_unknown:
                 logger.warning("Rate limit after the send click; not resending.")
+                try:  # clear the pop-up for the next request
+                    await driver.dismiss_rate_limit()
+                except Exception:
+                    pass
                 raise
             if attempt >= max_attempts:
                 logger.warning(

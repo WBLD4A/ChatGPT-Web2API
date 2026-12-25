@@ -138,7 +138,7 @@ times with backoff. Only if the limit *persists* does it surface this
 standard OpenAI `429`, which the OpenAI SDK / LangChain / LlamaIndex auto-retry.
 
 After the send click the server never resends: the error message then carries
-`send_outcome_unknown`. The status stays `429`, so disable client auto-retries
+`send_outcome_unknown`. The status stays `429` (`500` or `503` for other failures), so disable client auto-retries
 (for example `max_retries=0`) if a duplicate message is unacceptable.
 
 ```http

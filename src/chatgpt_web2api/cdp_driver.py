@@ -15,6 +15,7 @@ import asyncio
 import json
 import logging
 import re
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -1835,6 +1836,7 @@ class CDPDriver:
             raise AttachmentUploadError("Unverified composer attachments remain; reconnect the worker")
         attachments_pending = False
         send_attempted = False
+        send_confirmed = False
         # A1: count existing assistants BEFORE sending (fail-closed baseline).
         initial_count = await self._read_assistant_count_baseline()
 
@@ -1882,11 +1884,13 @@ class CDPDriver:
             # environment, unusual DOM), DON'T block the send. The check is a
             # safety net for the overloaded-page case, not a hard gate that
             # could prevent sends in edge cases we haven't seen.
+            send_confirmed = bool(captured_uuid)
             if not captured_uuid:
                 try:
                     acknowledged = await self._verify_send_acknowledged()
                     if acknowledged is False:  # explicitly False, not None
                         acknowledged = await self._verify_backend_send_acknowledged(fallback_anchor)
+                    send_confirmed = acknowledged is True
                     if acknowledged is False:
                         await self._capture_selector_diagnostic('send not acknowledged')
                         raise SendReadinessError(
@@ -2018,18 +2022,29 @@ class CDPDriver:
                         "use get_conversation to retrieve full content.]"
                     )
                     yield StreamChunk(delta=placeholder)
-        except RateLimitError as exc:
-            if send_attempted:
+        except Exception as exc:
+            # A rate limit is always marked so it is never retried; any other
+            # error only when nothing confirmed that the message was sent.
+            if send_attempted and (not send_confirmed or isinstance(exc, RateLimitError)):
                 exc.send_outcome_unknown = True
-                exc.args = (f"{exc} (send_outcome_unknown: do not resend)",)
+                if "send_outcome_unknown" not in str(exc):
+                    exc.args = (f"{exc} (send_outcome_unknown: do not resend)",)
             raise
         finally:
+            pending_error = sys.exc_info()[1]
             # A2 Step 9: ALWAYS clear the capture scope (failure-mode E).
             if capture_scope is not None:
                 capture_scope.close()
 
             if attachments_pending:
-                await discard_pending_attachments(self)
+                try:
+                    await discard_pending_attachments(self)
+                except Exception:
+                    # Never replace the error of an attempted send: it carries
+                    # the unknown outcome. The dirty flag still blocks reuse.
+                    if not (send_attempted and pending_error is not None):
+                        raise
+                    logger.warning("Attachment cleanup failed after a send", exc_info=True)
 
         yield StreamChunk(delta="", finish_reason="stop")
 
