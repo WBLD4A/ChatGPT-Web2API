@@ -28,7 +28,11 @@ def driver(monkeypatch):
 
 
 def connect():
-    return create_connected_server_and_client_session(mcp_server.create_server())
+    # raise_exceptions=True matches the stdio and SSE runners: any handler error
+    # that is not an McpError ends the server instead of answering the request.
+    return create_connected_server_and_client_session(
+        mcp_server.create_server(), raise_exceptions=True
+    )
 
 
 async def get_prompt(name, arguments=None):
@@ -114,3 +118,12 @@ async def test_resource_errors(uri, error):
     async with connect() as client:
         with pytest.raises(McpError, match=error):
             await client.read_resource(uri)
+
+
+@pytest.mark.asyncio
+async def test_driver_failure_is_answered_and_server_survives(driver):
+    driver.get_models.side_effect = RuntimeError("driver down")
+    async with connect() as client:
+        with pytest.raises(McpError, match="driver down"):
+            await client.read_resource("chatgpt://models")
+        assert (await client.read_resource("chatgpt://account")).contents
