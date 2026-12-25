@@ -40,7 +40,7 @@ from typing import Any
 from mcp import types as mcp_types
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AnyUrl, BaseModel, ConfigDict, Field
 
 from .attachments import InlineAttachment, validate_attachments
 from .breakers import BreakerKind, BreakerRegistry, CircuitOpenError
@@ -1931,11 +1931,9 @@ def create_server() -> Server:
         ]
 
     @server.read_resource()
-    async def read_resource(
-        request: mcp_types.ReadResourceRequest,
-    ) -> str | list[mcp_types.ResourceContents]:
+    async def read_resource(resource_uri: AnyUrl) -> str:
         """Read a specific resource by URI."""
-        uri = str(request.params.uri)
+        uri = str(resource_uri)
 
         # B1: in pool mode, resources that need live data require a lease.
         # For B1, return a clear error rather than materializing — resource
@@ -2020,10 +2018,9 @@ def create_server() -> Server:
 
     @server.get_prompt()
     async def get_prompt(
-        request: mcp_types.GetPromptRequest,
+        name: str, arguments: dict[str, str] | None
     ) -> mcp_types.GetPromptResult:
-        name = request.params.name
-        args = request.params.arguments or {}
+        args = arguments or {}
 
         if name == "ask-chatgpt":
             question = args.get("question", "")
@@ -2052,7 +2049,7 @@ def create_server() -> Server:
             return mcp_types.GetPromptResult(
                 description=f"Ask ChatGPT: {question[:60]}",
                 messages=[
-                    mcp_types.SamplingMessage(
+                    mcp_types.PromptMessage(
                         role="user",
                         content=mcp_types.TextContent(
                             type="text",
@@ -2075,7 +2072,7 @@ def create_server() -> Server:
             return mcp_types.GetPromptResult(
                 description=f"Continue chat: {message[:60]}",
                 messages=[
-                    mcp_types.SamplingMessage(
+                    mcp_types.PromptMessage(
                         role="user",
                         content=mcp_types.TextContent(
                             type="text",
