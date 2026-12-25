@@ -266,6 +266,8 @@ class CDPJSError(RuntimeError):
 class SendOutcomeUnknownError(RuntimeError):
     """The send click may or may not have run. Never resend automatically."""
 
+    send_outcome_unknown = True
+
 
 class SendReadinessError(RuntimeError):
     """Raised when the composer / send-readiness path fails — no composer found,
@@ -2028,7 +2030,12 @@ class CDPDriver:
             if send_attempted and (not send_confirmed or isinstance(exc, RateLimitError)):
                 exc.send_outcome_unknown = True
                 if "send_outcome_unknown" not in str(exc):
-                    exc.args = (f"{exc} (send_outcome_unknown: do not resend)",)
+                    message = f"{exc} (send_outcome_unknown: do not resend)"
+                    exc.args = (message,)
+                    # Some errors (websockets ConnectionClosed) build their
+                    # text without ``args``: wrap them to keep the marker.
+                    if "send_outcome_unknown" not in str(exc):
+                        raise SendOutcomeUnknownError(message) from exc
             raise
         finally:
             pending_error = sys.exc_info()[1]
@@ -2040,9 +2047,12 @@ class CDPDriver:
                 try:
                     await discard_pending_attachments(self)
                 except Exception:
-                    # Never replace the error of an attempted send: it carries
-                    # the unknown outcome. The dirty flag still blocks reuse.
-                    if not (send_attempted and pending_error is not None):
+                    # Once the message may have been sent, a cleanup failure must
+                    # not look like a failed send. The dirty flag blocks reuse.
+                    if not (
+                        send_attempted
+                        or getattr(pending_error, "send_outcome_unknown", False)
+                    ):
                         raise
                     logger.warning("Attachment cleanup failed after a send", exc_info=True)
 

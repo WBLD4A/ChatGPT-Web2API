@@ -9,9 +9,15 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
+from websockets.exceptions import ConnectionClosedError
 
 from chatgpt_web2api import mcp_server
-from chatgpt_web2api.cdp_driver import CDPDriver, RateLimitError, SendReadinessError
+from chatgpt_web2api.cdp_driver import (
+    CDPDriver,
+    RateLimitError,
+    SendOutcomeUnknownError,
+    SendReadinessError,
+)
 from chatgpt_web2api.resilience import retry_on_rate_limit
 
 
@@ -35,7 +41,9 @@ def make_driver():
         raise limited()
         yield  # pragma: no cover
 
-    driver._completion = MagicMock(stream_until_complete=stream)
+    driver._completion = MagicMock(
+        stream_until_complete=stream, resolved_conversation_id=""
+    )
     return driver
 
 
@@ -92,6 +100,50 @@ async def test_failed_attachment_cleanup_keeps_the_unknown_outcome(monkeypatch):
     with pytest.raises(RateLimitError, match="send_outcome_unknown"):
         async for _ in driver.send_and_stream("hello", attachments=[MagicMock()]):
             pass
+
+
+@pytest.mark.asyncio
+async def test_socket_closed_after_send_keeps_the_marker_in_the_message():
+    driver = make_driver()
+    driver._verify_send_acknowledged.return_value = None
+
+    async def stream(**kwargs):
+        raise ConnectionClosedError(None, None)
+        yield  # pragma: no cover
+
+    driver._completion.stream_until_complete = stream
+    with pytest.raises(RuntimeError, match="send_outcome_unknown"):
+        await send(driver)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("click_fails", [True, False])
+async def test_cleanup_failure_never_hides_an_attempted_send(monkeypatch, click_fails):
+    driver = make_driver()
+    monkeypatch.setattr("chatgpt_web2api.attachments.upload_attachments", AsyncMock())
+    monkeypatch.setattr(
+        "chatgpt_web2api.attachments.discard_pending_attachments",
+        AsyncMock(side_effect=RuntimeError("cleanup failed")),
+    )
+
+    async def stream(**kwargs):
+        return
+        yield  # pragma: no cover
+
+    driver._completion.stream_until_complete = stream
+    driver._js_strict = AsyncMock(return_value="https://chatgpt.com/")
+
+    async def run():
+        async for _ in driver.send_and_stream("hello", attachments=[MagicMock()]):
+            pass
+
+    if click_fails:
+        driver.click_send.side_effect = SendOutcomeUnknownError("send_outcome_unknown")
+        with pytest.raises(SendOutcomeUnknownError):
+            await run()
+    else:
+        await run()  # the reply is kept
+    assert driver.click_send.await_count == 1
 
 
 @pytest.mark.asyncio
