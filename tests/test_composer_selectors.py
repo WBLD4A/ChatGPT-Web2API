@@ -98,7 +98,7 @@ async def test_type_message_fails_loudly_when_no_composer(monkeypatch):
     d = _make_driver()
 
     # _js reports no composer found.
-    async def _fake_js(expr, timeout=15):
+    async def _fake_js(expr, timeout=15, **kwargs):
         return "no composer"
     d._js = _fake_js
     d._capture_selector_diagnostic = AsyncMock()
@@ -115,7 +115,7 @@ async def test_type_message_focuses_new_composer_when_present(monkeypatch):
     d = _make_driver()
     calls = {"js": [], "cdp": [], "strict": []}
 
-    async def _fake_js(expr, timeout=15):
+    async def _fake_js(expr, timeout=15, **kwargs):
         calls["js"].append(expr)
         return "composer"  # primary selector matched
     d._js = _fake_js
@@ -156,7 +156,7 @@ async def test_type_message_falls_back_to_legacy_textarea(monkeypatch):
     d = _make_driver()
     calls = {"js": [], "strict": []}
 
-    async def _fake_js(expr, timeout=15):
+    async def _fake_js(expr, timeout=15, **kwargs):
         calls["js"].append(expr)
         return "fallback"  # primary missed, fallback hit
     d._js = _fake_js
@@ -205,7 +205,7 @@ async def test_click_send_fails_when_no_send_button(monkeypatch):
     """No send button (new or legacy) → RuntimeError, not a silent no-op."""
     d = _make_driver()
 
-    async def _fake_js(expr, timeout=15):
+    async def _fake_js(expr, timeout=15, **kwargs):
         return "no send button"
     d._js = _fake_js
     d._capture_selector_diagnostic = AsyncMock()
@@ -227,7 +227,7 @@ async def test_click_send_emits_new_selector_first(monkeypatch):
     d = _make_driver()
     seen = []
 
-    async def _fake_js(expr, timeout=15):
+    async def _fake_js(expr, timeout=15, **kwargs):
         seen.append(expr)
         # Wait-loop returns 'yes' immediately, then the click returns 'sent'.
         return "yes" if "yes" in expr or "'no'" in expr else "sent"
@@ -270,7 +270,7 @@ async def test_navigate_new_chat_ready_when_prosemirror_present(monkeypatch):
         "url": "https://chatgpt.com/",
     })}
 
-    async def _fake_js(expr, timeout=15):
+    async def _fake_js(expr, timeout=15, **kwargs):
         # Confirm the readiness expression references the new composer.
         assert COMPOSER_SELECTOR in expr, \
             "readiness check does not query the new composer selector"

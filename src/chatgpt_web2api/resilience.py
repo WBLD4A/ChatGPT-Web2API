@@ -85,6 +85,9 @@ async def retry_on_rate_limit(
             return await factory()
         except RateLimitError as e:
             last_error = e
+            if e.send_outcome_unknown:
+                logger.warning("Rate limit after the send click; not resending.")
+                raise
             if attempt >= max_attempts:
                 logger.warning(
                     "Rate limit persisted after %d attempt(s); giving up.", attempt

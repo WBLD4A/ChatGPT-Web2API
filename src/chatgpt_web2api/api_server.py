@@ -691,6 +691,7 @@ class APIServer:
             # 200, so we can't upgrade to 429; surface as an inline error chunk
             # with a recognizable marker so clients can detect it.
             logger.warning("Mid-stream rate limit: %s", e)
+            unknown = " (send_outcome_unknown: do not resend)" if e.send_outcome_unknown else ""
             await self._send_sse(
                 resp,
                 {
@@ -702,7 +703,7 @@ class APIServer:
                         {
                             "index": 0,
                             "delta": {
-                                "content": f"\n\n[Error: rate_limit_exceeded — retry in {e.retry_after}s]"
+                                "content": f"\n\n[Error: rate_limit_exceeded — retry in {e.retry_after}s]{unknown}"
                             },
                             "finish_reason": "error",
                         }

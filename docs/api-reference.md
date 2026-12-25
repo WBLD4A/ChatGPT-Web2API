@@ -135,7 +135,11 @@ HTTP/1.1 500
 ChatGPT's "Too many requests" throttling. The server first tries to recover
 **transparently**: it dismisses the pop-up and retries your request up to 3
 times with backoff. Only if the limit *persists* does it surface this
-standard OpenAI `429`, which the OpenAI SDK / LangChain / LlamaIndex auto-retry:
+standard OpenAI `429`, which the OpenAI SDK / LangChain / LlamaIndex auto-retry.
+
+After the send click the server never resends: the error message then carries
+`send_outcome_unknown`. The status stays `429`, so disable client auto-retries
+(for example `max_retries=0`) if a duplicate message is unacceptable.
 
 ```http
 HTTP/1.1 429 Too Many Requests

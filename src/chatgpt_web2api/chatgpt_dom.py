@@ -472,7 +472,7 @@ class ChatGPTDom:
                 break
             await asyncio.sleep(SEND_BUTTON_POLL_INTERVAL_S)
 
-        result = await d._js(
+        click_js = (
             "(function() {" + VISIBLE_ELEMENT_JS +
             f"  var btn = findVisibleElement('{SEND_BUTTON_SELECTOR}')"
             f"       || findVisibleElement('{SEND_BUTTON_FALLBACK_SELECTOR}')"
@@ -486,6 +486,18 @@ class ChatGPTDom:
             "  return 'sent';"
             "})()"
         )
+        # The click is the one command that must never be replayed: after a
+        # socket failure or a lost response the page may already have sent.
+        try:
+            result = await d._js(click_js, replay_on_disconnect=False)
+        except Exception as exc:
+            from .cdp_driver import SendOutcomeUnknownError
+
+            raise SendOutcomeUnknownError(
+                f"Send outcome unknown ({str(exc) or type(exc).__name__}). "
+                "The message may have been sent; do not resend automatically. "
+                "(send_outcome_unknown)"
+            ) from exc
         if result != "sent":
             await d._capture_selector_diagnostic("send-button (click_send)")
             if d._breakers:

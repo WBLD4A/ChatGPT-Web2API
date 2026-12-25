@@ -1504,10 +1504,11 @@ def _map_tool_exception(exc: Exception) -> object:
             isError=True,
         )
     if isinstance(exc, RateLimitError):
+        unknown = " (send_outcome_unknown: do not resend)" if exc.send_outcome_unknown else ""
         return mcp_types.CallToolResult(
             content=[mcp_types.TextContent(type="text",
                 text=(f"ChatGPT rate limit reached. Retry in {exc.retry_after}s. "
-                      f"(rate_limit_exceeded, retry_after={exc.retry_after})"))],
+                      f"(rate_limit_exceeded, retry_after={exc.retry_after}){unknown}"))],
             isError=True,
         )
     if isinstance(exc, CircuitOpenError):

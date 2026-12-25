@@ -156,6 +156,9 @@ class RateLimitError(RuntimeError):
     fast with a clear, actionable message.
     """
 
+    # True once the send click has run: the message may already be sent.
+    send_outcome_unknown = False
+
     def __init__(
         self,
         message: str | None = None,
@@ -257,6 +260,10 @@ class CDPJSError(RuntimeError):
     def __init__(self, message: str, details: dict | None = None) -> None:
         self.details = details or {}
         super().__init__(message)
+
+
+class SendOutcomeUnknownError(RuntimeError):
+    """The send click may or may not have run. Never resend automatically."""
 
 
 class SendReadinessError(RuntimeError):
@@ -1091,11 +1098,13 @@ class CDPDriver:
 
         return CDPTransport._should_reconnect(exc)
 
-    async def _js(self, expr: str, timeout: float = 15) -> str:
+    async def _js(
+        self, expr: str, timeout: float = 15, replay_on_disconnect: bool = True
+    ) -> str:
         """Soft ``Runtime.evaluate`` — returns "" on failure.
 
         Delegated to CDPTransport (Phase 5 PR2 extraction)."""
-        return await self._transport._js(expr, timeout)
+        return await self._transport._js(expr, timeout, replay_on_disconnect)
 
     async def _js_with_data(self, expr_template: str, data: dict, timeout: float = 15) -> str:
         """Evaluate JS with safely injected ``__D`` data variables (soft).
@@ -1825,6 +1834,7 @@ class CDPDriver:
         if getattr(self, "_attachment_state_dirty", False):
             raise AttachmentUploadError("Unverified composer attachments remain; reconnect the worker")
         attachments_pending = False
+        send_attempted = False
         # A1: count existing assistants BEFORE sending (fail-closed baseline).
         initial_count = await self._read_assistant_count_baseline()
 
@@ -1851,6 +1861,7 @@ class CDPDriver:
                 attachments_pending = True
                 await upload_attachments(self, attachments)
             await self.click_send()
+            send_attempted = True
 
             # A2 Step 6: wait for the IdentityListener to capture the UUID.
             captured_uuid = None
@@ -1882,7 +1893,8 @@ class CDPDriver:
                             "Send not acknowledged — click dispatched but no user "
                             "message appeared (no UUID captured, user count unchanged, "
                             "composer not cleared). The page may be overloaded or the "
-                            "send was rejected. Do NOT retry automatically."
+                            "send was rejected. Do NOT retry automatically. "
+                            "(send_outcome_unknown)"
                         )
                 except (SendReadinessError, AuthExpiredError, RateLimitError):
                     raise
@@ -2006,6 +2018,11 @@ class CDPDriver:
                         "use get_conversation to retrieve full content.]"
                     )
                     yield StreamChunk(delta=placeholder)
+        except RateLimitError as exc:
+            if send_attempted:
+                exc.send_outcome_unknown = True
+                exc.args = (f"{exc} (send_outcome_unknown: do not resend)",)
+            raise
         finally:
             # A2 Step 9: ALWAYS clear the capture scope (failure-mode E).
             if capture_scope is not None:
