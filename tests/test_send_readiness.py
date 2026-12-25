@@ -69,7 +69,7 @@ def _make_scripted_js(*, poll_result="no", send_result="no send button"):
     - The button poll contains 'disabled' (checking btn.disabled)
     - The send JS contains 'no send button' (the failure return string)
     """
-    async def fake_js(expr, timeout=15):
+    async def fake_js(expr, timeout=15, **kwargs):
         if "no send button" in expr:
             return send_result
         # Button poll (or any other _js call)

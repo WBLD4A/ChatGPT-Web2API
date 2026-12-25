@@ -113,7 +113,10 @@ recover instead of breaking.
 **Transparent by default.** When the pop-up appears, the server dismisses it
 (clicks "Got it") and retries your request with exponential backoff — up to
 3 attempts. A *transient* limit is invisible: your agent gets a normal
-successful response and never knows it happened.
+successful response and never knows it happened. This applies only before the
+send click: once the message may have been sent, the server never resends it. A
+rate limit after the click, or a failure while the send is unconfirmed, reports
+`send_outcome_unknown`. Check the conversation before sending again.
 
 **A clean pause signal when it persists.** If the limit survives all retries,
 the server surfaces a **standard OpenAI `429`** that every major agent framework

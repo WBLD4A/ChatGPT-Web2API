@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **No automatic resend after the send click.** A rate limit detected after the click is no longer retried, and the click command is no longer replayed after a CDP socket failure. Both report `send_outcome_unknown`. Retries before the click are unchanged.
+
 ### Added
 - **`delete_project` tool (16th)** — permanently remove a project via `DELETE /backend-api/gizmos/{id}` (gated under `W2A_ENABLE_DESTRUCTIVE=1`). The tool surface is now 16 (was 15).
 - **Reactive drift diagnostics + `doctor` command.** When ChatGPT changes its API/UI and a driver function returns a broken shape, a `@diagnose` decorator captures a redacted artifact (request, live response, expected-vs-actual mismatch) under `~/.chatgpt-web2api/diagnostics/`. The new `chatgpt-web2api doctor` command **auto-discovers** which functions are broken (no human names them) and prints the evidence for fast repair; `doctor --verify <function>` re-runs a read function live to confirm a fix. Enabled via `W2A_DIAGNOSE=1` (off by default). Replaces the throwaway probe scripts used during this session's debugging.

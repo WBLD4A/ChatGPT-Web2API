@@ -303,8 +303,10 @@ async def test_click_send_raises_on_budget_exhausted(monkeypatch):
     monkeypatch.setattr(dom_mod, "SEND_BUTTON_POLL_MAX_WAIT_S", 0.05)
 
     dom, driver = _make_dom()
-    # Every _js call returns "no" — button never appears.
-    driver._js = AsyncMock(return_value="no")
+    # Every poll returns "no": the button never appears.
+    driver._js = AsyncMock(
+        side_effect=lambda expr, **_: "no send button" if "dispatchEvent" in expr else "no"
+    )
 
     from chatgpt_web2api.cdp_driver import SendReadinessError
 

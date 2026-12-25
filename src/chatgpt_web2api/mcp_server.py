@@ -1490,6 +1490,16 @@ def _format_tool_result(name: str, result) -> object:
 
 
 def _map_tool_exception(exc: Exception) -> object:
+    """Map an exception, keeping the marker of an unknown send outcome."""
+    result = _map_tool_error(exc)
+    if result is not None and getattr(exc, "send_outcome_unknown", False):
+        text = result.content[0]
+        if "send_outcome_unknown" not in text.text:
+            text.text += " (send_outcome_unknown: do not resend)"
+    return result
+
+
+def _map_tool_error(exc: Exception) -> object:
     """Map a tool-execution exception to an isError CallToolResult.
 
     Shared between singleton and pooled paths. Returns None if the exception

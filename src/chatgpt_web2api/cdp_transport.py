@@ -184,7 +184,9 @@ class CDPTransport:
         msg = str(exc).lower()
         return "no close frame" in msg or "connection closed" in msg
 
-    async def _js(self, expr: str, timeout: float = 15) -> str:
+    async def _js(
+        self, expr: str, timeout: float = 15, replay_on_disconnect: bool = True
+    ) -> str:
         resp = await self._driver._cdp(
             "Runtime.evaluate",
             {
@@ -194,6 +196,7 @@ class CDPTransport:
                 "timeout": int(timeout * 1000),
             },
             timeout=timeout,
+            _retry=replay_on_disconnect,
         )
         return resp.get("result", {}).get("result", {}).get("value", "")
 
