@@ -203,6 +203,7 @@ def make_completion_driver(stream):
     driver.navigate_conversation = AsyncMock()
     driver.navigate_new_chat = AsyncMock()
     driver.ensure_current_conversation = AsyncMock()
+    driver._ensure_send_ready = AsyncMock()
     driver.send_and_stream = stream
     return driver
 
@@ -246,6 +247,7 @@ async def test_mcp_text_only_call_keeps_legacy_driver_signature():
     assert calls == ["text"]
     assert result["content"] == "legacy"
     driver.navigate_new_chat.assert_awaited_once_with(gizmo_id="g-p-task")
+    driver._ensure_send_ready.assert_awaited_once_with(gizmo_id="g-p-task")
 
 
 @pytest.mark.asyncio
